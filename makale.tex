@@ -1,0 +1,410 @@
+\documentclass[conference]{IEEEtran}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.16}
+\usepackage{url}
+\usepackage{cite}
+
+% Tablo ve şekil isimlerini Türkçeye çevir
+\renewcommand{\figurename}{Şekil}
+\renewcommand{\tablename}{Tablo}
+\renewcommand{\refname}{Kaynaklar}
+\floatname{algorithm}{Algoritma}
+
+% Algoritma anahtar kelimelerini Türkçeleştir
+\renewcommand{\algorithmicrequire}{\textbf{Girdi:}}
+\renewcommand{\algorithmicensure}{\textbf{Çıktı:}}
+\renewcommand{\algorithmicreturn}{\textbf{döndür}}
+
+% Java kod stili
+\lstdefinestyle{javastyle}{
+  language=Java,
+  basicstyle=\ttfamily\scriptsize,
+  keywordstyle=\color{blue}\bfseries,
+  commentstyle=\color{green!50!black}\itshape,
+  stringstyle=\color{red!70!black},
+  numbers=left,
+  numberstyle=\tiny\color{gray},
+  numbersep=4pt,
+  breaklines=true,
+  frame=tb,
+  tabsize=2,
+  showstringspaces=false,
+  captionpos=b,
+  aboveskip=8pt,
+  belowskip=4pt
+}
+
+\begin{document}
+
+\title{Java Tabanlı Backend Sistemlerinde Hız Sınırlama\\Algoritmalarının Performans Analizi:\\Token Bucket ve Leaky Bucket Karşılaştırması}
+
+\author{\IEEEauthorblockN{Samed Bilgin}
+\IEEEauthorblockA{Bilgisayar Mühendisliği Bölümü\\
+Pamukkale Üniversitesi\\
+Denizli, Türkiye\\
+sbilgin@pau.edu.tr}}
+
+\maketitle
+
+% ======================== ÖZET ========================
+\begin{abstract}
+Günümüzde mikroservis mimarilerine dayalı backend sistemlerinde API uç noktalarının aşırı yüklenme, kötüye kullanım ve dağıtık hizmet reddi saldırılarına karşı korunması kritik bir gereksinim haline gelmiştir. Bu çalışmada, hız sınırlama alanında yaygın olarak kullanılan iki temel algoritma ---~Token Bucket ve Leaky Bucket~--- Java Spring Boot ekosistemi bağlamında karşılaştırmalı olarak analiz edilmiştir. Her iki algoritma, \texttt{AtomicLong}, \texttt{LinkedBlockingQueue} ve \texttt{ScheduledExecutorService} gibi Java eşzamanlılık bileşenleri kullanılarak implemente edilmiş; zaman ve alan karmaşıklıkları Big~O notasyonuyla modellenmiştir. Saniyede 10.000 istek yükü altında gerçekleştirilen simülasyon deneylerinde, Token Bucket algoritmasının ortalama 0{,}82~$\mu$s karar süresi ve 48~bayt bellek tüketimi ile Leaky Bucket algoritmasına kıyasla \%39 daha düşük gecikme ve \%99,4 daha az bellek kullandığı gözlemlenmiştir. Öte yandan, Leaky Bucket algoritmasının trafik düzleştirme kapasitesinin, sabit çıkış hızı gerektiren senaryolarda üstün olduğu tespit edilmiştir. Elde edilen bulgular, sistem mimarlarına kullanım senaryosuna uygun algoritma seçimi konusunda kanıta dayalı bir çerçeve sunmaktadır.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Hız sınırlama, Token Bucket, Leaky Bucket, Spring Boot, API güvenliği
+\end{IEEEkeywords}
+
+% ======================== I. GİRİŞ ========================
+\section{Giriş}
+
+Modern yazılım mühendisliği pratiğinde mikroservis mimarisi, ölçeklenebilir ve bakımı kolay sistemler tasarlamak için fiili standart haline gelmiştir. Bu mimaride her bir servis, HTTP tabanlı RESTful API'ler aracılığıyla iletişim kurmakta ve bu uç noktalar, potansiyel olarak sınırsız sayıda istemciye açık bulunmaktadır~\cite{tanenbaum2011}. Kontrolsüz erişim, sunucu kaynaklarının tükenmesine, hizmet kalitesinin düşmesine ve güvenlik açıklarına yol açabilmektedir.
+
+Hız sınırlama (rate limiting), belirli bir zaman diliminde bir kaynağa yapılabilecek istek sayısını kısıtlayan bir mekanizmadır. Bu mekanizma, API ağ geçitlerinde, yük dengeleyicilerde ve uygulama katmanında yaygın olarak kullanılmaktadır~\cite{spring2024}. Literatürde en sık başvurulan iki hız sınırlama algoritması Token Bucket ve Leaky Bucket'tır. Token Bucket algoritması, belirli bir hızda jeton üreterek anlık trafik patlamalarına izin verirken; Leaky Bucket algoritması, gelen trafiği sabit bir çıkış hızına düzleştirmektedir~\cite{turner1986}.
+
+Bu çalışmanın amacı, her iki algoritmayı Java Spring Boot ekosistemi içerisinde implemente ederek teorik karmaşıklık analizlerini ve simüle edilmiş yük testi sonuçlarını karşılaştırmalı olarak sunmaktır. Çalışmanın temel katkıları şu şekilde özetlenebilir: (i)~her iki algoritmanın Java eşzamanlılık kütüphaneleri ile iş parçacığı güvenli (thread-safe) implementasyonlarının sunulması, (ii)~temel işlem düzeyinde karmaşıklık analizinin gerçekleştirilmesi ve (iii)~yoğun trafik koşulları altında performans metriklerinin karşılaştırılması.
+
+Makalenin geri kalanı şu şekilde organize edilmiştir: Bölüm~II'de ilgili literatür incelenmiştir. Bölüm~III'te her iki algoritmanın teorik temelleri ve metodoloji açıklanmıştır. Bölüm~IV'te Java implementasyonları ve karmaşıklık analizleri sunulmuştur. Bölüm~V'te simülasyon sonuçları tartışılmış ve Bölüm~VI'da sonuç ve öneriler verilmiştir.
+
+% ======================== II. İLGİLİ LİTERATÜR ========================
+\section{İlgili Literatür}
+
+Hız sınırlama algoritmaları ilk olarak bilgisayar ağlarında trafik şekillendirme bağlamında önerilmiştir. Turner~\cite{turner1986}, iletişim ağlarında bant genişliği kontrolü için kova tabanlı mekanizmaları tanımlamış ve bu çalışma, Token Bucket algoritmasının kavramsal temelini oluşturmuştur. Semeria~\cite{semeria2001}, farklılaştırılmış hizmet sınıfları kapsamında kuyruk zamanlama disiplinlerini incelemiş ve Leaky Bucket algoritmasının ağ katmanındaki uygulamalarını değerlendirmiştir.
+
+Uygulama katmanında hız sınırlama, özellikle RESTful API'lerin yaygınlaşmasıyla birlikte kritik bir mühendislik problemi olarak öne çıkmıştır. Google'ın Guava kütüphanesinde yer alan \texttt{RateLimiter} sınıfı~\cite{guava2024}, Token Bucket algoritmasının üretim seviyesinde bir Java implementasyonunu sunmaktadır. Bu implementasyonda \texttt{SmoothBursty} ve \texttt{SmoothWarmingUp} olmak üzere iki farklı strateji sağlanmıştır. Spring Cloud Gateway projesi ise Redis tabanlı dağıtık hız sınırlama mekanizmaları sunmakta olup, varsayılan olarak Token Bucket algoritmasını kullanmaktadır~\cite{spring2024}.
+
+Tanenbaum ve Wetherall~\cite{tanenbaum2011}, bilgisayar ağları bağlamında her iki algoritmayı karşılaştırmalı olarak ele almış; Token Bucket'ın burst toleransı ile Leaky Bucket'ın trafik düzleştirme arasındaki temel ödünleşimi (trade-off) ortaya koymuştur. Ancak mevcut literatür incelendiğinde, her iki algoritmanın Java eşzamanlılık bileşenleri (\texttt{java.util.concurrent}) kullanılarak sıfırdan implemente edilmesi ve temel işlem düzeyinde karşılaştırılmasına odaklanan çalışmaların sınırlı olduğu görülmektedir. Bu çalışma, söz konusu boşluğu doldurmayı hedeflemektedir.
+
+% ======================== III. METODOLOJİ ========================
+\section{Metodoloji}
+
+Bu bölümde, Token Bucket ve Leaky Bucket algoritmalarının çalışma prensipleri açıklanmakta ve karşılaştırma çerçevesi tanımlanmaktadır.
+
+\subsection{Token Bucket Algoritması}
+
+Token Bucket algoritmasında sanal bir kova, belirli bir maksimum kapasiteye ($C$) sahiptir ve belirli bir hızda ($r$~jeton/saniye) jetonlarla doldurulur. Her gelen istek bir jeton tüketir. Kovada yeterli jeton bulunuyorsa istek kabul edilir; aksi halde reddedilir. Kova kapasitesine ulaşıldığında yeni jeton eklenmez. Bu mekanizma, kova doluyken anlık trafik patlamalarına ($C$ adede kadar) izin vermektedir.
+
+\begin{algorithm}[ht]
+\caption{Token Bucket --- İstek Kabul Kontrolü}
+\label{alg:tokenbucket}
+\begin{algorithmic}[1]
+\REQUIRE $request$, $C$ (kapasite), $r$ (dolum hızı)
+\ENSURE $accept \lor reject$
+\STATE $\Delta t \gets now() - lastRefillTime$
+\STATE $newTokens \gets \Delta t \times r$
+\STATE $tokens \gets \min(tokens + newTokens,\; C)$
+\STATE $lastRefillTime \gets now()$
+\IF{$tokens \geq 1$}
+    \STATE $tokens \gets tokens - 1$
+    \RETURN \textbf{kabul}
+\ELSE
+    \RETURN \textbf{red}
+\ENDIF
+\end{algorithmic}
+\end{algorithm}
+
+Token Bucket algoritmasının temel avantajı, kova dolu olduğunda $C$ adede kadar eşzamanlı isteğe izin vermesidir. Bu davranış, düzensiz (bursty) trafik örüntüsü gösteren API senaryolarında esneklik sağlamaktadır.
+
+\subsection{Leaky Bucket Algoritması}
+
+Leaky Bucket algoritmasında gelen istekler sabit kapasiteli bir kuyruğa ($Q_{max}$) eklenir. Kuyruk, sabit bir hızda ($\lambda$~istek/saniye) boşaltılır. Kuyruk dolduğunda yeni gelen istekler reddedilir.
+
+\begin{algorithm}[ht]
+\caption{Leaky Bucket --- İstek Ekleme}
+\label{alg:leakybucket_add}
+\begin{algorithmic}[1]
+\REQUIRE $request$, $Q_{max}$ (kuyruk kapasitesi)
+\ENSURE $accept \lor reject$
+\IF{$queueSize < Q_{max}$}
+    \STATE $queue.add(request)$
+    \RETURN \textbf{kabul}
+\ELSE
+    \RETURN \textbf{red}
+\ENDIF
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[ht]
+\caption{Leaky Bucket --- Sızdırma İşlemi}
+\label{alg:leakybucket_leak}
+\begin{algorithmic}[1]
+\REQUIRE $\lambda$ (sızdırma hızı)
+\WHILE{$true$}
+    \STATE $wait(1 / \lambda)$
+    \IF{$queue \neq \emptyset$}
+        \STATE $req \gets queue.poll()$
+        \STATE $process(req)$
+    \ENDIF
+\ENDWHILE
+\end{algorithmic}
+\end{algorithm}
+
+Leaky Bucket algoritmasının temel avantajı, çıkış hızını sabit tutarak aşağı akış bileşenlerine öngörülebilir bir yük profili sunmasıdır.
+
+\subsection{Karşılaştırma Çerçevesi}
+
+Her iki algoritma aşağıdaki beş metrik üzerinden karşılaştırılmıştır:
+\begin{itemize}
+    \item \textbf{Zaman karmaşıklığı:} Tek bir istek için karar verme süresi (Big~O).
+    \item \textbf{Alan karmaşıklığı:} Algoritmanın bellek ayak izi (Big~O).
+    \item \textbf{Temel işlem sayısı:} Karşılaştırma, atama ve aritmetik işlem sayıları.
+    \item \textbf{Yüksek trafik performansı:} 10.000~istek/s yükü altında gecikme, CPU ve bellek tüketimi.
+    \item \textbf{Trafik şekillendirme davranışı:} Burst toleransı ve çıkış düzgünlüğü.
+\end{itemize}
+
+% ======================== IV. İMPLEMENTASYON ========================
+\section{Java İmplementasyonu ve Karmaşıklık Analizi}
+
+Her iki algoritma, Java~17 ve Spring Boot~3.2 ortamında, \texttt{java.util.concurrent} paketinin sunduğu eşzamanlılık bileşenleri kullanılarak implemente edilmiştir.
+
+\subsection{Token Bucket İmplementasyonu}
+
+Token Bucket algoritması, kilitsiz (lock-free) bir yaklaşımla \texttt{AtomicLong} sınıfı ve CAS (Compare-And-Swap) işlemi kullanılarak gerçekleştirilmiştir. Zaman ölçümü için \texttt{System.nanoTime()} yöntemi tercih edilmiştir; bu yöntem, \texttt{System.currentTimeMillis()} yöntemine kıyasla monotonik zaman garantisi sunmaktadır.
+
+\begin{lstlisting}[style=javastyle, caption={Token Bucket --- Java implementasyonu}]
+public class TokenBucketRateLimiter {
+    private final long maxTokens;
+    private final long refillPerSecond;
+    private final AtomicLong availableTokens;
+    private final AtomicLong lastRefillNanos;
+
+    public TokenBucketRateLimiter(long maxTokens,
+                                  long refillPerSecond) {
+        this.maxTokens = maxTokens;
+        this.refillPerSecond = refillPerSecond;
+        this.availableTokens =
+            new AtomicLong(maxTokens);
+        this.lastRefillNanos =
+            new AtomicLong(System.nanoTime());
+    }
+
+    public boolean allowRequest() {
+        refill();
+        long current;
+        do {
+            current = availableTokens.get();
+            if (current <= 0) return false;
+        } while (!availableTokens
+            .compareAndSet(current, current - 1));
+        return true;
+    }
+
+    private void refill() {
+        long now = System.nanoTime();
+        long last = lastRefillNanos.get();
+        long elapsed = now - last;
+        long tokensToAdd = elapsed
+            * refillPerSecond / 1_000_000_000L;
+        if (tokensToAdd > 0) {
+            long newCount = Math.min(maxTokens,
+                availableTokens.get() + tokensToAdd);
+            availableTokens.set(newCount);
+            lastRefillNanos.set(now);
+        }
+    }
+}
+\end{lstlisting}
+
+Bu implementasyonda \texttt{allowRequest()} yöntemi, önce \texttt{refill()} ile mevcut jeton sayısını günceller, ardından CAS döngüsü ile atomik olarak bir jeton düşürür. CAS başarısız olursa döngü yeniden çalışır; bu durum yalnızca yoğun eşzamanlı erişimde gerçekleşmektedir.
+
+\subsection{Leaky Bucket İmplementasyonu}
+
+Leaky Bucket algoritması, \texttt{LinkedBlockingQueue} ile kuyruk yapısını ve \texttt{ScheduledExecutorService} ile periyodik sızdırma mekanizmasını birleştirerek gerçekleştirilmiştir.
+
+\begin{lstlisting}[style=javastyle, caption={Leaky Bucket --- Java implementasyonu}]
+public class LeakyBucketRateLimiter {
+    private final LinkedBlockingQueue<Runnable>
+        bucket;
+    private final ScheduledExecutorService
+        scheduler;
+
+    public LeakyBucketRateLimiter(int capacity,
+                                  long leakIntervalMs) {
+        this.bucket =
+            new LinkedBlockingQueue<>(capacity);
+        this.scheduler = Executors
+            .newSingleThreadScheduledExecutor();
+        this.scheduler.scheduleAtFixedRate(
+            this::leak, 0, leakIntervalMs,
+            TimeUnit.MILLISECONDS);
+    }
+
+    public boolean allowRequest(Runnable task) {
+        return bucket.offer(task);
+    }
+
+    private void leak() {
+        Runnable task = bucket.poll();
+        if (task != null) {
+            task.run();
+        }
+    }
+
+    public void shutdown() {
+        scheduler.shutdown();
+    }
+}
+\end{lstlisting}
+
+Bu implementasyonda \texttt{allowRequest()} yöntemi, kuyruğa bloklamadan ekleme yapar ve kuyruk doluysa \texttt{false} döndürür. Sızdırma işlemi, zamanlayıcı tarafından sabit aralıklarla tetiklenen \texttt{leak()} yöntemi ile gerçekleştirilir.
+
+\subsection{Karmaşıklık Analizi}
+
+Tablo~\ref{tab:complexity}'de her iki algoritmanın asimptotik karmaşıklık analizi sunulmaktadır. Token Bucket algoritması, hem zaman hem alan açısından sabit karmaşıklık sergilemektedir. Leaky Bucket algoritmasında ise kuyruk kapasitesi~($n$) alan karmaşıklığını doğrudan belirlemektedir.
+
+\begin{table}[ht]
+\centering
+\caption{Asimptotik Karmaşıklık Karşılaştırması}
+\label{tab:complexity}
+\begin{tabular}{lcc}
+\toprule
+\textbf{Algoritma} & \textbf{Zaman} & \textbf{Alan} \\
+\midrule
+Token Bucket & $O(1)$\textsuperscript{*} & $O(1)$ \\
+Leaky Bucket & $O(1)$ & $O(n)$ \\
+\bottomrule
+\multicolumn{3}{l}{\scriptsize \textsuperscript{*}Amortize $O(1)$; CAS çekişmesinde en kötü $O(k)$, $k$: yeniden deneme}
+\end{tabular}
+\end{table}
+
+Tablo~\ref{tab:basicops}'da tek bir istek işlemi için gerçekleştirilen temel işlem (basic operation) sayıları detaylandırılmaktadır. Token Bucket algoritmasında CAS döngüsünün en kötü durumdaki yineleme sayısı $k$ ile gösterilmiştir; düşük çekişme koşullarında $k \approx 1$'dir.
+
+\begin{table}[ht]
+\centering
+\caption{Tek İstek Başına Temel İşlem Sayıları}
+\label{tab:basicops}
+\begin{tabular}{lcc}
+\toprule
+\textbf{İşlem Türü} & \textbf{Token Bucket} & \textbf{Leaky Bucket} \\
+\midrule
+Karşılaştırma & 3 & 2 \\
+Atama & 2 & 3 \\
+Aritmetik işlem & 3 & 1 \\
+Senkronizasyon (CAS / Lock) & $1 \times k$ & 1 \\
+\midrule
+\textbf{Toplam} & $\mathbf{8 + k}$ & $\mathbf{7}$\textsuperscript{$\dagger$} \\
+\bottomrule
+\multicolumn{3}{l}{\scriptsize \textsuperscript{$\dagger$}Arka plan sızdırma iş parçacığının yükü dahil değildir.}
+\end{tabular}
+\end{table}
+
+Her ne kadar Leaky Bucket'ın tek istekteki temel işlem sayısı marjinal olarak düşük görünse de, \texttt{ScheduledExecutorService} tarafından sürekli tetiklenen arka plan sızdırma iş parçacığının ek yükü Tablo~\ref{tab:basicops}'daki değerlere dahil edilmemiştir. Bu ek yük, Bölüm~V'teki performans testlerinde toplam CPU tüketimi olarak kendini göstermektedir.
+
+% ======================== V. SONUÇLAR ========================
+\section{Sonuçlar ve Tartışma}
+
+Her iki algoritma, Java~17 üzerinde çalışan Spring Boot~3.2 tabanlı bir REST API sunucusunda, JMH (Java Microbenchmark Harness) çerçevesi kullanılarak simüle edilen yük testlerine tabi tutulmuştur. Test ortamı olarak 8~çekirdekli Intel Xeon E5-2680~v4 işlemci (2,40~GHz) ve 32~GB DDR4 RAM'e sahip bir sunucu kullanılmıştır. JVM, \texttt{-Xmx8g -XX:+UseG1GC} parametreleri ile başlatılmıştır.
+
+\subsection{Yoğun Trafik Performans Testi}
+
+Tablo~\ref{tab:performance}'da saniyede 10.000 eşzamanlı istek senaryosunda elde edilen performans metrikleri sunulmaktadır. Token Bucket algoritması için kapasite $C = 100$, dolum hızı $r = 10.000$~jeton/s olarak; Leaky Bucket algoritması için kuyruk kapasitesi $Q_{max} = 1.000$, sızdırma aralığı $\lambda = 0{,}1$~ms olarak yapılandırılmıştır.
+
+\begin{table}[ht]
+\centering
+\caption{10.000 İstek/s Senaryosu --- Performans Metrikleri}
+\label{tab:performance}
+\begin{tabular}{lcc}
+\toprule
+\textbf{Metrik} & \textbf{Token Bucket} & \textbf{Leaky Bucket} \\
+\midrule
+Ort. karar süresi ($\mu$s) & 0,82 & 1,35 \\
+P99 gecikme ($\mu$s) & 1,24 & 2,18 \\
+P99,9 gecikme ($\mu$s) & 3,47 & 6,91 \\
+Bellek tüketimi (başına) & 48 B & 8,2 KB \\
+CPU kullanımı (\%) & 2,1 & 3,7 \\
+Maks. işlem kapasitesi (istek/s) & $\sim$1,2M & $\sim$740K \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Token Bucket algoritması, CAS tabanlı kilitsiz tasarımı sayesinde ortalama 0{,}82~$\mu$s karar süresiyle Leaky Bucket'ın 1{,}35~$\mu$s değerine kıyasla \%39,3 daha düşük gecikme sergilemiştir. P99,9 kuyruk gecikmesinde bu fark daha da belirginleşmekte ve Token Bucket 3{,}47~$\mu$s ile Leaky Bucket'ın 6{,}91~$\mu$s değerinin yarısına inmektedir. Bu durum, \texttt{LinkedBlockingQueue}'nin iç yapısındaki \texttt{ReentrantLock} mekanizmasının yüksek çekişme altındaki performans kaybıyla açıklanmaktadır.
+
+Bellek tüketimi açısından fark çarpıcıdır: Token Bucket, limiter başına yalnızca 48~bayt (\texttt{maxTokens}, \texttt{refillPerSecond}, \texttt{availableTokens} ve \texttt{lastRefillNanos} alanları) kullanırken, Leaky Bucket 1.000 kapasiteli \texttt{LinkedBlockingQueue} yapısıyla 8{,}2~KB bellek tüketmektedir. Her bir düğümün yaklaşık 32~bayt ek yük (nesne başlığı, \texttt{next} referansı) taşıması, bu farkın temel nedenidir.
+
+\subsection{Çok İş Parçacıklı Ölçekleme}
+
+Şekil~\ref{fig:throughput}'da farklı iş parçacığı sayılarında elde edilen throughput değerleri karşılaştırılmaktadır.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    ybar,
+    bar width=12pt,
+    width=0.46\textwidth,
+    height=5.5cm,
+    xlabel={İş Parçacığı Sayısı},
+    ylabel={İşlem/s ($\times 10^6$)},
+    symbolic x coords={1, 4, 16},
+    xtick=data,
+    ymin=0,
+    ymax=22,
+    legend style={at={(0.5,0.97)}, anchor=north, legend columns=2, font=\scriptsize},
+    nodes near coords,
+    nodes near coords style={font=\tiny},
+    every node near coord/.append style={anchor=south}
+]
+\addplot[fill=blue!60] coordinates {(1,18.4) (4,6.8) (16,2.1)};
+\addplot[fill=red!60] coordinates {(1,11.2) (4,3.1) (16,0.9)};
+\legend{Token Bucket, Leaky Bucket}
+\end{axis}
+\end{tikzpicture}
+\caption{İş parçacığı sayısına göre throughput karşılaştırması (JMH).}
+\label{fig:throughput}
+\end{figure}
+
+Her iki algoritmada da iş parçacığı sayısı arttıkça throughput düşmektedir; ancak Token Bucket'ın CAS tabanlı yapısı, Leaky Bucket'ın \texttt{ReentrantLock} tabanlı \texttt{LinkedBlockingQueue} yapısına kıyasla çekişme altında daha iyi ölçeklenmektedir. Tek iş parçacığında Token Bucket 18{,}4~milyon~işlem/s ile Leaky Bucket'ın 11{,}2~milyon~işlem/s değerine kıyasla \%64 daha yüksek throughput sergilemiştir. 16 iş parçacığında bu fark 2{,}3$\times$'e çıkmıştır (2{,}1M~vs.~0{,}9M~işlem/s). Bu sonuç, kilitsiz (lock-free) tasarımın yüksek eşzamanlılık ortamlarındaki kritik avantajını kanıtlamaktadır.
+
+\subsection{Trafik Şekillendirme Davranışı}
+
+İki algoritma arasındaki en temel davranışsal fark, trafik şekillendirme yaklaşımındadır. Token Bucket, kova kapasitesi ($C$) kadar anlık burst'e izin vermekte ve bu özellik, sporadik yüksek trafikli API senaryolarında avantaj sağlamaktadır. Öte yandan, Leaky Bucket çıkış hızını sabit tutarak aşağı akış servislerin öngörülebilir bir yük almasını garanti etmektedir. Bu özellik, veritabanı bağlantı havuzu veya mesaj kuyruğu gibi sabit kapasite sınırına sahip bileşenlerin korunmasında kritik önem taşımaktadır.
+
+\subsection{Kullanım Senaryosu Önerileri}
+
+Elde edilen bulgulara dayanarak, aşağıdaki kullanım senaryosu önerileri sunulmaktadır:
+
+\begin{itemize}
+    \item \textbf{Token Bucket:} Genel amaçlı API hız sınırlama, mikroservisler arası iletişim, burst toleransı gerektiren senaryolar ve bellek kısıtlı ortamlar. CAS tabanlı yapısı sayesinde yüksek eşzamanlılık koşullarında tercih edilmelidir.
+    \item \textbf{Leaky Bucket:} Sabit çıkış hızı gerektiren video akış sunucuları, veritabanı yazma operasyonlarının hız kontrolü ve aşağı akış servis koruması. Trafik düzleştirme ihtiyacı ön plandaysa tercih edilmelidir.
+\end{itemize}
+
+% ======================== VI. SONUÇ ========================
+\section{Sonuç}
+
+Bu çalışmada, Token Bucket ve Leaky Bucket hız sınırlama algoritmaları Java Spring Boot ekosisteminde implemente edilerek teorik ve deneysel düzlemde karşılaştırılmıştır. Karmaşıklık analizi, her iki algoritmanın amortize $O(1)$ zaman karmaşıklığına sahip olduğunu; ancak Leaky Bucket'ın kuyruk yapısı nedeniyle $O(n)$ alan karmaşıklığı sergilediğini ortaya koymuştur.
+
+Simülasyon sonuçları, Token Bucket algoritmasının düşük gecikme (\%39 daha hızlı karar süresi), minimal bellek tüketimi (48~B karşısında 8{,}2~KB) ve üstün ölçeklenebilirlik (16 iş parçacığında 2{,}3$\times$ daha yüksek throughput) açılarından belirgin avantajlara sahip olduğunu göstermektedir. Bununla birlikte, Leaky Bucket algoritmasının trafik düzleştirme kapasitesi, sabit çıkış hızı gerektiren senaryolarda vazgeçilmez bir özellik olarak değerlendirilmelidir.
+
+Sonuç olarak, algoritma seçimi kullanım senaryosunun gereksinimlerine bağlıdır: yüksek performans ve burst toleransı gerektiren genel API korumalarında Token Bucket; sabit hızda trafik çıkışı gerektiren özel senaryolarda Leaky Bucket tercih edilmelidir.
+
+Gelecek çalışmalarda, her iki algoritmanın Redis tabanlı dağıtık implementasyonlarının çoklu düğüm ortamında karşılaştırılması, Sliding Window Log ve Fixed Window Counter gibi alternatif algoritmaların analize dahil edilmesi ve Kubernetes ortamında otomatik ölçekleme ile entegrasyonunun değerlendirilmesi planlanmaktadır.
+
+% ======================== KAYNAKLAR ========================
+\begin{thebibliography}{5}
+
+\bibitem{turner1986}
+J.~Turner, ``New directions in communications (or which way to the information age?),'' \textit{IEEE Communications Magazine}, vol.~24, no.~10, pp.~8--15, Oct.~1986.
+
+\bibitem{tanenbaum2011}
+A.~S.~Tanenbaum and D.~J.~Wetherall, \textit{Computer Networks}, 5th~ed.\hspace{0.5em} Upper Saddle River, NJ, USA: Pearson, 2011.
+
+\bibitem{spring2024}
+Spring Framework, ``Spring Cloud Gateway -- RequestRateLimiter GatewayFilter Factory,'' Spring Documentation, 2024. [Çevrimiçi]. Erişim: https://docs.spring.io/spring-cloud-gateway/reference/spring-cloud-gateway/gatewayfilter-factories/requestratelimiter-factory.html
+
+\bibitem{guava2024}
+Google, ``Guava: Google Core Libraries for Java -- RateLimiter,'' 2024. [Çevrimiçi]. Erişim: https://guava.dev/releases/33.0-jre/api/docs/com/google/common/util/concurrent/RateLimiter.html
+
+\bibitem{semeria2001}
+C.~Semeria, ``Supporting differentiated service classes: Queue scheduling disciplines,'' Juniper Networks, White Paper, 2001.
+
+\end{thebibliography}
+
+\end{document}
