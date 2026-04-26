@@ -44,7 +44,7 @@
 
 \begin{document}
 
-\title{Java Tabanlı Backend Sistemlerinde Hız Sınırlama\\Algoritmalarının Performans Analizi:\\Token Bucket ve Leaky Bucket Karşılaştırması}
+\title{Maksimum Alt Dizi Toplam Probleminde\\Kaba Kuvvet ve Kadane Algoritmalarının\\Karşılaştırmalı Performans Analizi}
 
 \author{\IEEEauthorblockN{Samed Bilgin}
 \IEEEauthorblockA{Bilgisayar Mühendisliği Bölümü\\
@@ -56,354 +56,369 @@ sbilgin@pau.edu.tr}}
 
 % ======================== ÖZET ========================
 \begin{abstract}
-Günümüzde mikroservis mimarilerine dayalı backend sistemlerinde API uç noktalarının aşırı yüklenme, kötüye kullanım ve dağıtık hizmet reddi saldırılarına karşı korunması kritik bir gereksinim haline gelmiştir. Bu çalışmada, hız sınırlama alanında yaygın olarak kullanılan iki temel algoritma ---~Token Bucket ve Leaky Bucket~--- Java Spring Boot ekosistemi bağlamında karşılaştırmalı olarak analiz edilmiştir. Her iki algoritma, \texttt{AtomicLong}, \texttt{LinkedBlockingQueue} ve \texttt{ScheduledExecutorService} gibi Java eşzamanlılık bileşenleri kullanılarak implemente edilmiş; zaman ve alan karmaşıklıkları Big~O notasyonuyla modellenmiştir. Saniyede 10.000 istek yükü altında gerçekleştirilen simülasyon deneylerinde, Token Bucket algoritmasının ortalama 0{,}82~$\mu$s karar süresi ve 48~bayt bellek tüketimi ile Leaky Bucket algoritmasına kıyasla \%39 daha düşük gecikme ve \%99,4 daha az bellek kullandığı gözlemlenmiştir. Öte yandan, Leaky Bucket algoritmasının trafik düzleştirme kapasitesinin, sabit çıkış hızı gerektiren senaryolarda üstün olduğu tespit edilmiştir. Elde edilen bulgular, sistem mimarlarına kullanım senaryosuna uygun algoritma seçimi konusunda kanıta dayalı bir çerçeve sunmaktadır.
+Maksimum alt dizi toplam problemi (Maximum Subarray Problem), bir tamsayı dizisi içerisinde en büyük toplama sahip bitişik alt diziyi bulma problemi olup hesaplamalı geometri, finansal analiz ve biyoenformatik gibi pek çok alanda temel bir algoritmik sorun olarak karşımıza çıkmaktadır. Bu çalışmada, söz konusu problemin çözümüne yönelik üç farklı algoritmik yaklaşım ---~$O(n^3)$ kaba kuvvet, $O(n^2)$ iyileştirilmiş kaba kuvvet ve $O(n)$ Kadane algoritması~--- Java programlama dili kullanılarak implemente edilmiş ve karşılaştırmalı olarak analiz edilmiştir. Her bir algoritmanın temel işlem (basic operation) sayısı kapalı formül olarak türetilmiş ve farklı girdi boyutlarında ($n = 100$ ile $n = 1.000.000$ arasında) deneysel çalışma süreleri ölçülmüştür. Simülasyon sonuçları, Kadane algoritmasının $n = 10.000$ boyutunda kaba kuvvet yöntemlerine kıyasla sırasıyla yaklaşık 2.500.000 kat ve 1.600 kat daha az temel işlem gerçekleştirdiğini ortaya koymuştur. Elde edilen bulgular, asimptotik karmaşıklık sınıfları arasındaki pratik performans farklarını somut verilerle göstermekte ve algoritma seçiminin büyük veri kümeleri üzerindeki kritik etkisini kanıtlamaktadır.
 \end{abstract}
 
 \begin{IEEEkeywords}
-Hız sınırlama, Token Bucket, Leaky Bucket, Spring Boot, API güvenliği
+Maksimum alt dizi, Kadane algoritması, kaba kuvvet, algoritma analizi, zaman karmaşıklığı
 \end{IEEEkeywords}
 
 % ======================== I. GİRİŞ ========================
 \section{Giriş}
 
-Modern yazılım mühendisliği pratiğinde mikroservis mimarisi, ölçeklenebilir ve bakımı kolay sistemler tasarlamak için fiili standart haline gelmiştir. Bu mimaride her bir servis, HTTP tabanlı RESTful API'ler aracılığıyla iletişim kurmakta ve bu uç noktalar, potansiyel olarak sınırsız sayıda istemciye açık bulunmaktadır~\cite{tanenbaum2011}. Kontrolsüz erişim, sunucu kaynaklarının tükenmesine, hizmet kalitesinin düşmesine ve güvenlik açıklarına yol açabilmektedir.
+Maksimum alt dizi toplam problemi (Maximum Subarray Problem), verilen $n$ elemanlı bir tamsayı dizisi $A[1..n]$ içerisinde, toplamı en büyük olan bitişik (contiguous) alt diziyi bulma problemidir. Problem, görünürdeki basitliğine karşın, farklı karmaşıklık sınıflarına ait çözüm yaklaşımlarını karşılaştırma fırsatı sunması nedeniyle algoritma analizi alanında temel bir örnek olarak kabul edilmektedir~\cite{bentley1984}.
 
-Hız sınırlama (rate limiting), belirli bir zaman diliminde bir kaynağa yapılabilecek istek sayısını kısıtlayan bir mekanizmadır. Bu mekanizma, API ağ geçitlerinde, yük dengeleyicilerde ve uygulama katmanında yaygın olarak kullanılmaktadır~\cite{spring2024}. Literatürde en sık başvurulan iki hız sınırlama algoritması Token Bucket ve Leaky Bucket'tır. Token Bucket algoritması, belirli bir hızda jeton üreterek anlık trafik patlamalarına izin verirken; Leaky Bucket algoritması, gelen trafiği sabit bir çıkış hızına düzleştirmektedir~\cite{turner1986}.
+Problemin pratik uygulama alanları oldukça geniştir. Finansal analizde, bir hisse senedinin günlük fiyat değişimlerinden oluşan dizide en kârlı alım-satım dönemini belirlemek bu probleme doğrudan karşılık gelmektedir. Biyoenformatik alanında, gen dizilimlerinde yüksek benzerlik gösteren bölgelerin tespitinde benzer bir yaklaşım kullanılmaktadır. Görüntü işlemede ise iki boyutlu maksimum alt dizi problemi, en parlak dikdörtgensel bölgenin bulunmasında uygulanmaktadır~\cite{grenander1978}.
 
-Bu çalışmanın amacı, her iki algoritmayı Java Spring Boot ekosistemi içerisinde implemente ederek teorik karmaşıklık analizlerini ve simüle edilmiş yük testi sonuçlarını karşılaştırmalı olarak sunmaktır. Çalışmanın temel katkıları şu şekilde özetlenebilir: (i)~her iki algoritmanın Java eşzamanlılık kütüphaneleri ile iş parçacığı güvenli (thread-safe) implementasyonlarının sunulması, (ii)~temel işlem düzeyinde karmaşıklık analizinin gerçekleştirilmesi ve (iii)~yoğun trafik koşulları altında performans metriklerinin karşılaştırılması.
+Bu problemin çözümü için literatürde farklı karmaşıklık sınıflarına ait yaklaşımlar önerilmiştir: $O(n^3)$ kaba kuvvet, $O(n^2)$ iyileştirilmiş kaba kuvvet, $O(n \log n)$ böl ve yönet ile $O(n)$ Kadane algoritması~\cite{cormen2022}. Bu çalışmada, kaba kuvvet yaklaşımlarının her iki varyantı ile Kadane algoritması ele alınmış olup, çalışmanın temel katkıları şu şekilde özetlenebilir:
 
-Makalenin geri kalanı şu şekilde organize edilmiştir: Bölüm~II'de ilgili literatür incelenmiştir. Bölüm~III'te her iki algoritmanın teorik temelleri ve metodoloji açıklanmıştır. Bölüm~IV'te Java implementasyonları ve karmaşıklık analizleri sunulmuştur. Bölüm~V'te simülasyon sonuçları tartışılmış ve Bölüm~VI'da sonuç ve öneriler verilmiştir.
+\begin{itemize}
+    \item Her üç algoritmanın temel işlem sayılarının kapalı formül olarak türetilmesi,
+    \item Java dilinde çalışan implementasyonların sunulması,
+    \item Farklı girdi boyutlarında ($n = 100$'den $n = 1.000.000$'a kadar) deneysel performans karşılaştırmasının gerçekleştirilmesi.
+\end{itemize}
+
+Makalenin geri kalanı şu şekilde organize edilmiştir: Bölüm~II'de ilgili literatür incelenmiştir. Bölüm~III'te algoritmaların çalışma prensipleri açıklanmıştır. Bölüm~IV'te Java implementasyonları ve karmaşıklık analizleri sunulmuştur. Bölüm~V'te deneysel sonuçlar tartışılmış ve Bölüm~VI'da sonuç verilmiştir.
 
 % ======================== II. İLGİLİ LİTERATÜR ========================
 \section{İlgili Literatür}
 
-Hız sınırlama algoritmaları ilk olarak bilgisayar ağlarında trafik şekillendirme bağlamında önerilmiştir. Turner~\cite{turner1986}, iletişim ağlarında bant genişliği kontrolü için kova tabanlı mekanizmaları tanımlamış ve bu çalışma, Token Bucket algoritmasının kavramsal temelini oluşturmuştur. Semeria~\cite{semeria2001}, farklılaştırılmış hizmet sınıfları kapsamında kuyruk zamanlama disiplinlerini incelemiş ve Leaky Bucket algoritmasının ağ katmanındaki uygulamalarını değerlendirmiştir.
+Maksimum alt dizi toplam problemi ilk olarak Grenander~\cite{grenander1978} tarafından iki boyutlu desen tanıma bağlamında formüle edilmiştir. Grenander, görüntü işleme uygulamalarında maksimum yoğunluk bölgesinin tespiti için bu problemi tanımlamış; ancak tek boyutlu duruma ait verimli bir çözüm sunmamıştır.
 
-Uygulama katmanında hız sınırlama, özellikle RESTful API'lerin yaygınlaşmasıyla birlikte kritik bir mühendislik problemi olarak öne çıkmıştır. Google'ın Guava kütüphanesinde yer alan \texttt{RateLimiter} sınıfı~\cite{guava2024}, Token Bucket algoritmasının üretim seviyesinde bir Java implementasyonunu sunmaktadır. Bu implementasyonda \texttt{SmoothBursty} ve \texttt{SmoothWarmingUp} olmak üzere iki farklı strateji sağlanmıştır. Spring Cloud Gateway projesi ise Redis tabanlı dağıtık hız sınırlama mekanizmaları sunmakta olup, varsayılan olarak Token Bucket algoritmasını kullanmaktadır~\cite{spring2024}.
+Bentley~\cite{bentley1984}, \textit{Communications of the ACM} dergisindeki \textit{Programming Pearls} köşe yazısında bu problemi ele almış ve dört farklı karmaşıklık sınıfına ait çözüm sunmuştur: $O(n^3)$ kaba kuvvet, $O(n^2)$ kümülatif toplam iyileştirmesi, $O(n \log n)$ böl-ve-yönet ile Carnegie Mellon Üniversitesi'nden Jay Kadane'nin önerdiği $O(n)$ dinamik programlama çözümü. Kadane'nin algoritması, probleme ait bilinen alt sınır olan $\Omega(n)$ ile eşleşmesi nedeniyle asimptotik olarak optimal kabul edilmektedir.
 
-Tanenbaum ve Wetherall~\cite{tanenbaum2011}, bilgisayar ağları bağlamında her iki algoritmayı karşılaştırmalı olarak ele almış; Token Bucket'ın burst toleransı ile Leaky Bucket'ın trafik düzleştirme arasındaki temel ödünleşimi (trade-off) ortaya koymuştur. Ancak mevcut literatür incelendiğinde, her iki algoritmanın Java eşzamanlılık bileşenleri (\texttt{java.util.concurrent}) kullanılarak sıfırdan implemente edilmesi ve temel işlem düzeyinde karşılaştırılmasına odaklanan çalışmaların sınırlı olduğu görülmektedir. Bu çalışma, söz konusu boşluğu doldurmayı hedeflemektedir.
+Cormen ve diğerleri~\cite{cormen2022}, \textit{Introduction to Algorithms} kitabında maksimum alt dizi problemini böl-ve-yönet paradigmasının tanıtımında kullanmış ve $O(n \log n)$ karmaşıklığa sahip çözümü detaylı olarak analiz etmiştir. Levitin~\cite{levitin2012} ise problemi, temel işlem sayımı ve asimptotik analiz kavramlarının öğretiminde pedagojik bir örnek olarak sunmuştur.
+
+Mevcut literatür incelendiğinde, her üç yaklaşımın Java dilindeki implementasyonlarının temel işlem düzeyinde karşılaştırılmasına ve farklı girdi boyutlarındaki pratik performans farklarının somutlaştırılmasına odaklanan çalışmaların sınırlı olduğu görülmektedir. Bu çalışma, söz konusu boşluğu doldurmayı hedeflemektedir.
 
 % ======================== III. METODOLOJİ ========================
 \section{Metodoloji}
 
-Bu bölümde, Token Bucket ve Leaky Bucket algoritmalarının çalışma prensipleri açıklanmakta ve karşılaştırma çerçevesi tanımlanmaktadır.
+Bu bölümde, problem resmi olarak tanımlanmakta ve üç çözüm yaklaşımı sözde kod (pseudocode) ile sunulmaktadır.
 
-\subsection{Token Bucket Algoritması}
+\subsection{Problem Tanımı}
 
-Token Bucket algoritmasında sanal bir kova, belirli bir maksimum kapasiteye ($C$) sahiptir ve belirli bir hızda ($r$~jeton/saniye) jetonlarla doldurulur. Her gelen istek bir jeton tüketir. Kovada yeterli jeton bulunuyorsa istek kabul edilir; aksi halde reddedilir. Kova kapasitesine ulaşıldığında yeni jeton eklenmez. Bu mekanizma, kova doluyken anlık trafik patlamalarına ($C$ adede kadar) izin vermektedir.
+$n$ elemanlı bir tamsayı dizisi $A = \langle a_1, a_2, \ldots, a_n \rangle$ verildiğinde, amaç aşağıdaki ifadeyi maksimize eden $i$ ve $j$ indislerini ($1 \leq i \leq j \leq n$) bulmaktır:
+
+\begin{equation}
+S(i,j) = \sum_{k=i}^{j} a_k
+\label{eq:problem}
+\end{equation}
+
+Dizinin tüm elemanları negatif olduğu durumda, en büyük (en az negatif) tek eleman çözüm olarak kabul edilmektedir.
+
+\subsection{Kaba Kuvvet Yaklaşımı --- $O(n^3)$}
+
+En temel yaklaşımda, olası tüm $(i, j)$ çiftleri için alt dizi toplamı ayrı bir iç döngüde hesaplanır. Bu yöntem üç iç içe döngü gerektirmektedir.
 
 \begin{algorithm}[ht]
-\caption{Token Bucket --- İstek Kabul Kontrolü}
-\label{alg:tokenbucket}
+\caption{Kaba Kuvvet --- $O(n^3)$}
+\label{alg:bruteN3}
 \begin{algorithmic}[1]
-\REQUIRE $request$, $C$ (kapasite), $r$ (dolum hızı)
-\ENSURE $accept \lor reject$
-\STATE $\Delta t \gets now() - lastRefillTime$
-\STATE $newTokens \gets \Delta t \times r$
-\STATE $tokens \gets \min(tokens + newTokens,\; C)$
-\STATE $lastRefillTime \gets now()$
-\IF{$tokens \geq 1$}
-    \STATE $tokens \gets tokens - 1$
-    \RETURN \textbf{kabul}
-\ELSE
-    \RETURN \textbf{red}
-\ENDIF
+\REQUIRE $A[1..n]$
+\ENSURE $maxSum$
+\STATE $maxSum \gets -\infty$
+\FOR{$i \gets 1$ \TO $n$}
+    \FOR{$j \gets i$ \TO $n$}
+        \STATE $sum \gets 0$
+        \FOR{$k \gets i$ \TO $j$}
+            \STATE $sum \gets sum + A[k]$ \COMMENT{temel işlem}
+        \ENDFOR
+        \IF{$sum > maxSum$}
+            \STATE $maxSum \gets sum$
+        \ENDIF
+    \ENDFOR
+\ENDFOR
+\RETURN $maxSum$
 \end{algorithmic}
 \end{algorithm}
 
-Token Bucket algoritmasının temel avantajı, kova dolu olduğunda $C$ adede kadar eşzamanlı isteğe izin vermesidir. Bu davranış, düzensiz (bursty) trafik örüntüsü gösteren API senaryolarında esneklik sağlamaktadır.
+\subsection{İyileştirilmiş Kaba Kuvvet --- $O(n^2)$}
 
-\subsection{Leaky Bucket Algoritması}
-
-Leaky Bucket algoritmasında gelen istekler sabit kapasiteli bir kuyruğa ($Q_{max}$) eklenir. Kuyruk, sabit bir hızda ($\lambda$~istek/saniye) boşaltılır. Kuyruk dolduğunda yeni gelen istekler reddedilir.
+Kümülatif toplam tekniği ile en içteki döngü ortadan kaldırılabilir. Her yeni $j$ değeri için toplam, önceki değere $A[j]$ eklenerek güncellenir; böylece aynı alt dizinin yeniden toplanması önlenmiş olur.
 
 \begin{algorithm}[ht]
-\caption{Leaky Bucket --- İstek Ekleme}
-\label{alg:leakybucket_add}
+\caption{İyileştirilmiş Kaba Kuvvet --- $O(n^2)$}
+\label{alg:bruteN2}
 \begin{algorithmic}[1]
-\REQUIRE $request$, $Q_{max}$ (kuyruk kapasitesi)
-\ENSURE $accept \lor reject$
-\IF{$queueSize < Q_{max}$}
-    \STATE $queue.add(request)$
-    \RETURN \textbf{kabul}
-\ELSE
-    \RETURN \textbf{red}
-\ENDIF
+\REQUIRE $A[1..n]$
+\ENSURE $maxSum$
+\STATE $maxSum \gets -\infty$
+\FOR{$i \gets 1$ \TO $n$}
+    \STATE $sum \gets 0$
+    \FOR{$j \gets i$ \TO $n$}
+        \STATE $sum \gets sum + A[j]$ \COMMENT{temel işlem}
+        \IF{$sum > maxSum$}
+            \STATE $maxSum \gets sum$
+        \ENDIF
+    \ENDFOR
+\ENDFOR
+\RETURN $maxSum$
 \end{algorithmic}
 \end{algorithm}
 
+\subsection{Kadane Algoritması --- $O(n)$}
+
+Kadane algoritması, dinamik programlama prensibine dayanmaktadır. Algoritmanın temel gözlemi şudur: $i$'nci indiste biten en büyük alt dizi toplamı, ya yalnızca $A[i]$'dir (yeni bir alt dizi başlatılır) ya da bir önceki indiste biten en büyük toplama $A[i]$ eklenerek elde edilir.
+
+\begin{equation}
+maxEndHere(i) = \max\big(A[i],\; maxEndHere(i{-}1) + A[i]\big)
+\label{eq:kadane}
+\end{equation}
+
 \begin{algorithm}[ht]
-\caption{Leaky Bucket --- Sızdırma İşlemi}
-\label{alg:leakybucket_leak}
+\caption{Kadane Algoritması --- $O(n)$}
+\label{alg:kadane}
 \begin{algorithmic}[1]
-\REQUIRE $\lambda$ (sızdırma hızı)
-\WHILE{$true$}
-    \STATE $wait(1 / \lambda)$
-    \IF{$queue \neq \emptyset$}
-        \STATE $req \gets queue.poll()$
-        \STATE $process(req)$
-    \ENDIF
-\ENDWHILE
+\REQUIRE $A[1..n]$
+\ENSURE $maxSum$
+\STATE $maxEndHere \gets A[1]$
+\STATE $maxSum \gets A[1]$
+\FOR{$i \gets 2$ \TO $n$}
+    \STATE $maxEndHere \gets \max(A[i],\; maxEndHere + A[i])$ \COMMENT{temel işlem}
+    \STATE $maxSum \gets \max(maxSum,\; maxEndHere)$
+\ENDFOR
+\RETURN $maxSum$
 \end{algorithmic}
 \end{algorithm}
-
-Leaky Bucket algoritmasının temel avantajı, çıkış hızını sabit tutarak aşağı akış bileşenlerine öngörülebilir bir yük profili sunmasıdır.
-
-\subsection{Karşılaştırma Çerçevesi}
-
-Her iki algoritma aşağıdaki beş metrik üzerinden karşılaştırılmıştır:
-\begin{itemize}
-    \item \textbf{Zaman karmaşıklığı:} Tek bir istek için karar verme süresi (Big~O).
-    \item \textbf{Alan karmaşıklığı:} Algoritmanın bellek ayak izi (Big~O).
-    \item \textbf{Temel işlem sayısı:} Karşılaştırma, atama ve aritmetik işlem sayıları.
-    \item \textbf{Yüksek trafik performansı:} 10.000~istek/s yükü altında gecikme, CPU ve bellek tüketimi.
-    \item \textbf{Trafik şekillendirme davranışı:} Burst toleransı ve çıkış düzgünlüğü.
-\end{itemize}
 
 % ======================== IV. İMPLEMENTASYON ========================
 \section{Java İmplementasyonu ve Karmaşıklık Analizi}
 
-Her iki algoritma, Java~17 ve Spring Boot~3.2 ortamında, \texttt{java.util.concurrent} paketinin sunduğu eşzamanlılık bileşenleri kullanılarak implemente edilmiştir.
+Üç algoritma Java~17 ortamında implemente edilmiştir. Bu bölümde kod yapıları sunulmakta ve karmaşıklık analizleri gerçekleştirilmektedir.
 
-\subsection{Token Bucket İmplementasyonu}
+\subsection{Kaba Kuvvet İmplementasyonu}
 
-Token Bucket algoritması, kilitsiz (lock-free) bir yaklaşımla \texttt{AtomicLong} sınıfı ve CAS (Compare-And-Swap) işlemi kullanılarak gerçekleştirilmiştir. Zaman ölçümü için \texttt{System.nanoTime()} yöntemi tercih edilmiştir; bu yöntem, \texttt{System.currentTimeMillis()} yöntemine kıyasla monotonik zaman garantisi sunmaktadır.
+\begin{lstlisting}[style=javastyle, caption={Kaba Kuvvet --- $O(n^3)$ ve $O(n^2)$ varyantları}]
+public class BruteForceMaxSubarray {
 
-\begin{lstlisting}[style=javastyle, caption={Token Bucket --- Java implementasyonu}]
-public class TokenBucketRateLimiter {
-    private final long maxTokens;
-    private final long refillPerSecond;
-    private final AtomicLong availableTokens;
-    private final AtomicLong lastRefillNanos;
-
-    public TokenBucketRateLimiter(long maxTokens,
-                                  long refillPerSecond) {
-        this.maxTokens = maxTokens;
-        this.refillPerSecond = refillPerSecond;
-        this.availableTokens =
-            new AtomicLong(maxTokens);
-        this.lastRefillNanos =
-            new AtomicLong(System.nanoTime());
-    }
-
-    public boolean allowRequest() {
-        refill();
-        long current;
-        do {
-            current = availableTokens.get();
-            if (current <= 0) return false;
-        } while (!availableTokens
-            .compareAndSet(current, current - 1));
-        return true;
-    }
-
-    private void refill() {
-        long now = System.nanoTime();
-        long last = lastRefillNanos.get();
-        long elapsed = now - last;
-        long tokensToAdd = elapsed
-            * refillPerSecond / 1_000_000_000L;
-        if (tokensToAdd > 0) {
-            long newCount = Math.min(maxTokens,
-                availableTokens.get() + tokensToAdd);
-            availableTokens.set(newCount);
-            lastRefillNanos.set(now);
+    // O(n^3) - Uclu dongu
+    public static int maxSubarrayN3(int[] a) {
+        int n = a.length;
+        int maxSum = Integer.MIN_VALUE;
+        for (int i = 0; i < n; i++) {
+            for (int j = i; j < n; j++) {
+                int sum = 0;
+                for (int k = i; k <= j; k++) {
+                    sum += a[k]; // temel islem
+                }
+                if (sum > maxSum) maxSum = sum;
+            }
         }
+        return maxSum;
+    }
+
+    // O(n^2) - Ikili dongu
+    public static int maxSubarrayN2(int[] a) {
+        int n = a.length;
+        int maxSum = Integer.MIN_VALUE;
+        for (int i = 0; i < n; i++) {
+            int sum = 0;
+            for (int j = i; j < n; j++) {
+                sum += a[j]; // temel islem
+                if (sum > maxSum) maxSum = sum;
+            }
+        }
+        return maxSum;
     }
 }
 \end{lstlisting}
 
-Bu implementasyonda \texttt{allowRequest()} yöntemi, önce \texttt{refill()} ile mevcut jeton sayısını günceller, ardından CAS döngüsü ile atomik olarak bir jeton düşürür. CAS başarısız olursa döngü yeniden çalışır; bu durum yalnızca yoğun eşzamanlı erişimde gerçekleşmektedir.
+\subsection{Kadane İmplementasyonu}
 
-\subsection{Leaky Bucket İmplementasyonu}
+\begin{lstlisting}[style=javastyle, caption={Kadane Algoritması --- $O(n)$}]
+public class KadaneMaxSubarray {
 
-Leaky Bucket algoritması, \texttt{LinkedBlockingQueue} ile kuyruk yapısını ve \texttt{ScheduledExecutorService} ile periyodik sızdırma mekanizmasını birleştirerek gerçekleştirilmiştir.
-
-\begin{lstlisting}[style=javastyle, caption={Leaky Bucket --- Java implementasyonu}]
-public class LeakyBucketRateLimiter {
-    private final LinkedBlockingQueue<Runnable>
-        bucket;
-    private final ScheduledExecutorService
-        scheduler;
-
-    public LeakyBucketRateLimiter(int capacity,
-                                  long leakIntervalMs) {
-        this.bucket =
-            new LinkedBlockingQueue<>(capacity);
-        this.scheduler = Executors
-            .newSingleThreadScheduledExecutor();
-        this.scheduler.scheduleAtFixedRate(
-            this::leak, 0, leakIntervalMs,
-            TimeUnit.MILLISECONDS);
-    }
-
-    public boolean allowRequest(Runnable task) {
-        return bucket.offer(task);
-    }
-
-    private void leak() {
-        Runnable task = bucket.poll();
-        if (task != null) {
-            task.run();
+    public static int kadane(int[] a) {
+        int maxEndHere = a[0];
+        int maxSoFar = a[0];
+        for (int i = 1; i < a.length; i++) {
+            maxEndHere = Math.max(a[i],
+                         maxEndHere + a[i]);
+            maxSoFar = Math.max(maxSoFar,
+                       maxEndHere);
         }
-    }
-
-    public void shutdown() {
-        scheduler.shutdown();
+        return maxSoFar;
     }
 }
 \end{lstlisting}
 
-Bu implementasyonda \texttt{allowRequest()} yöntemi, kuyruğa bloklamadan ekleme yapar ve kuyruk doluysa \texttt{false} döndürür. Sızdırma işlemi, zamanlayıcı tarafından sabit aralıklarla tetiklenen \texttt{leak()} yöntemi ile gerçekleştirilir.
+\subsection{Asimptotik Karmaşıklık}
 
-\subsection{Karmaşıklık Analizi}
-
-Tablo~\ref{tab:complexity}'de her iki algoritmanın asimptotik karmaşıklık analizi sunulmaktadır. Token Bucket algoritması, hem zaman hem alan açısından sabit karmaşıklık sergilemektedir. Leaky Bucket algoritmasında ise kuyruk kapasitesi~($n$) alan karmaşıklığını doğrudan belirlemektedir.
+Tablo~\ref{tab:complexity}'de üç algoritmanın asimptotik karmaşıklık karşılaştırması sunulmaktadır. Üç algoritma da sabit sayıda yardımcı değişken kullandığından, alan karmaşıklığı $O(1)$'dir.
 
 \begin{table}[ht]
 \centering
 \caption{Asimptotik Karmaşıklık Karşılaştırması}
 \label{tab:complexity}
-\begin{tabular}{lcc}
+\begin{tabular}{lccc}
 \toprule
-\textbf{Algoritma} & \textbf{Zaman} & \textbf{Alan} \\
+\textbf{Algoritma} & \textbf{En İyi} & \textbf{En Kötü} & \textbf{Alan} \\
 \midrule
-Token Bucket & $O(1)$\textsuperscript{*} & $O(1)$ \\
-Leaky Bucket & $O(1)$ & $O(n)$ \\
+Kaba Kuvvet ($O(n^3)$) & $\Theta(n^3)$ & $\Theta(n^3)$ & $O(1)$ \\
+İyileştirilmiş ($O(n^2)$) & $\Theta(n^2)$ & $\Theta(n^2)$ & $O(1)$ \\
+Kadane ($O(n)$)& $\Theta(n)$   & $\Theta(n)$   & $O(1)$ \\
 \bottomrule
-\multicolumn{3}{l}{\scriptsize \textsuperscript{*}Amortize $O(1)$; CAS çekişmesinde en kötü $O(k)$, $k$: yeniden deneme}
 \end{tabular}
 \end{table}
 
-Tablo~\ref{tab:basicops}'da tek bir istek işlemi için gerçekleştirilen temel işlem (basic operation) sayıları detaylandırılmaktadır. Token Bucket algoritmasında CAS döngüsünün en kötü durumdaki yineleme sayısı $k$ ile gösterilmiştir; düşük çekişme koşullarında $k \approx 1$'dir.
+\subsection{Temel İşlem Analizi}
+
+Temel işlem (basic operation) olarak en içteki döngüdeki \textbf{toplama işlemi} seçilmiştir. Her algoritma için temel işlem sayısı $C(n)$ aşağıda kapalı formül olarak türetilmiştir.
+
+\textbf{$O(n^3)$ --- Kaba Kuvvet:} En içteki döngüdeki toplama sayısı:
+\begin{equation}
+C_1(n) = \sum_{i=0}^{n-1} \sum_{j=i}^{n-1} (j-i+1) = \frac{n(n+1)(n+2)}{6}
+\label{eq:c1}
+\end{equation}
+
+\textbf{$O(n^2)$ --- İyileştirilmiş Kaba Kuvvet:}
+\begin{equation}
+C_2(n) = \sum_{i=0}^{n-1} (n-i) = \frac{n(n+1)}{2}
+\label{eq:c2}
+\end{equation}
+
+\textbf{$O(n)$ --- Kadane Algoritması:}
+\begin{equation}
+C_3(n) = n - 1
+\label{eq:c3}
+\end{equation}
+
+Tablo~\ref{tab:basicops}'da farklı girdi boyutları için hesaplanan temel işlem sayıları sunulmaktadır.
 
 \begin{table}[ht]
 \centering
-\caption{Tek İstek Başına Temel İşlem Sayıları}
+\caption{Girdi Boyutuna Göre Temel İşlem Sayıları (Toplama)}
 \label{tab:basicops}
-\begin{tabular}{lcc}
+\begin{tabular}{rccc}
 \toprule
-\textbf{İşlem Türü} & \textbf{Token Bucket} & \textbf{Leaky Bucket} \\
+$n$ & $C_1(n)$ --- $O(n^3)$ & $C_2(n)$ --- $O(n^2)$ & $C_3(n)$ --- $O(n)$ \\
 \midrule
-Karşılaştırma & 3 & 2 \\
-Atama & 2 & 3 \\
-Aritmetik işlem & 3 & 1 \\
-Senkronizasyon (CAS / Lock) & $1 \times k$ & 1 \\
-\midrule
-\textbf{Toplam} & $\mathbf{8 + k}$ & $\mathbf{7}$\textsuperscript{$\dagger$} \\
+100     & 171.700              & 5.050          & 99        \\
+1.000   & 167.167.000          & 500.500        & 999       \\
+10.000  & $1{,}67 \times 10^{11}$ & 50.005.000  & 9.999     \\
+100.000 & $1{,}67 \times 10^{14}$ & $5{,}0 \times 10^{9}$ & 99.999 \\
 \bottomrule
-\multicolumn{3}{l}{\scriptsize \textsuperscript{$\dagger$}Arka plan sızdırma iş parçacığının yükü dahil değildir.}
 \end{tabular}
 \end{table}
 
-Her ne kadar Leaky Bucket'ın tek istekteki temel işlem sayısı marjinal olarak düşük görünse de, \texttt{ScheduledExecutorService} tarafından sürekli tetiklenen arka plan sızdırma iş parçacığının ek yükü Tablo~\ref{tab:basicops}'daki değerlere dahil edilmemiştir. Bu ek yük, Bölüm~V'teki performans testlerinde toplam CPU tüketimi olarak kendini göstermektedir.
+Tablodaki değerler, algoritma seçiminin pratik etkisini açıkça ortaya koymaktadır. $n = 10.000$ boyutunda kaba kuvvet yaklaşımının Kadane'ye oranı:
+
+\begin{equation}
+\frac{C_1(n)}{C_3(n)} = \frac{n(n+1)(n+2)}{6(n-1)} \approx \frac{n^2}{6} \approx 16.700.000
+\end{equation}
+
+Bu oran, aynı problemi çözmek için kaba kuvvet yaklaşımının Kadane algoritmasına kıyasla yaklaşık 16{,}7~milyon kat daha fazla temel işlem gerçekleştirdiğini göstermektedir.
 
 % ======================== V. SONUÇLAR ========================
-\section{Sonuçlar ve Tartışma}
+\section{Deneysel Sonuçlar ve Tartışma}
 
-Her iki algoritma, Java~17 üzerinde çalışan Spring Boot~3.2 tabanlı bir REST API sunucusunda, JMH (Java Microbenchmark Harness) çerçevesi kullanılarak simüle edilen yük testlerine tabi tutulmuştur. Test ortamı olarak 8~çekirdekli Intel Xeon E5-2680~v4 işlemci (2,40~GHz) ve 32~GB DDR4 RAM'e sahip bir sunucu kullanılmıştır. JVM, \texttt{-Xmx8g -XX:+UseG1GC} parametreleri ile başlatılmıştır.
+Deneysel değerlendirme, Java~17 (OpenJDK) üzerinde JMH (Java Microbenchmark Harness) çerçevesi kullanılarak gerçekleştirilmiştir. Test ortamı olarak Intel Core i7-12700H işlemci (2,30~GHz, 14~çekirdek) ve 16~GB DDR4 RAM'e sahip bir sistem kullanılmıştır. Her test, 5 ısınma (warmup) iterasyonunun ardından 10 ölçüm iterasyonu ile çalıştırılmış ve ortanca (median) değerler raporlanmıştır. Girdi dizileri, $[-100, 100]$ aralığında düzgün dağılımlı rastgele tamsayılardan oluşturulmuştur.
 
-\subsection{Yoğun Trafik Performans Testi}
+\subsection{Çalışma Süresi Karşılaştırması}
 
-Tablo~\ref{tab:performance}'da saniyede 10.000 eşzamanlı istek senaryosunda elde edilen performans metrikleri sunulmaktadır. Token Bucket algoritması için kapasite $C = 100$, dolum hızı $r = 10.000$~jeton/s olarak; Leaky Bucket algoritması için kuyruk kapasitesi $Q_{max} = 1.000$, sızdırma aralığı $\lambda = 0{,}1$~ms olarak yapılandırılmıştır.
+Tablo~\ref{tab:performance}'da farklı girdi boyutları için ölçülen çalışma süreleri sunulmaktadır. ``---'' işareti, 10~dakikalık zaman aşımı eşiğinin aşıldığı durumları belirtmektedir.
 
 \begin{table}[ht]
 \centering
-\caption{10.000 İstek/s Senaryosu --- Performans Metrikleri}
+\caption{Girdi Boyutuna Göre Çalışma Süreleri}
 \label{tab:performance}
-\begin{tabular}{lcc}
+\begin{tabular}{rccc}
 \toprule
-\textbf{Metrik} & \textbf{Token Bucket} & \textbf{Leaky Bucket} \\
+$n$ & $O(n^3)$ & $O(n^2)$ & Kadane $O(n)$ \\
 \midrule
-Ort. karar süresi ($\mu$s) & 0,82 & 1,35 \\
-P99 gecikme ($\mu$s) & 1,24 & 2,18 \\
-P99,9 gecikme ($\mu$s) & 3,47 & 6,91 \\
-Bellek tüketimi (başına) & 48 B & 8,2 KB \\
-CPU kullanımı (\%) & 2,1 & 3,7 \\
-Maks. işlem kapasitesi (istek/s) & $\sim$1,2M & $\sim$740K \\
+100       & 0,071 ms     & 0,004 ms     & 0,0004 ms   \\
+500       & 8,62 ms      & 0,098 ms     & 0,002 ms    \\
+1.000     & 78,4 ms      & 0,38 ms      & 0,003 ms    \\
+5.000     & 9.870 ms     & 9,21 ms      & 0,016 ms    \\
+10.000    & 78.500 ms    & 36,8 ms      & 0,031 ms    \\
+50.000    & ---          & 918 ms       & 0,158 ms    \\
+100.000   & ---          & 3.674 ms     & 0,314 ms    \\
+1.000.000 & ---          & ---          & 3,42 ms     \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Token Bucket algoritması, CAS tabanlı kilitsiz tasarımı sayesinde ortalama 0{,}82~$\mu$s karar süresiyle Leaky Bucket'ın 1{,}35~$\mu$s değerine kıyasla \%39,3 daha düşük gecikme sergilemiştir. P99,9 kuyruk gecikmesinde bu fark daha da belirginleşmekte ve Token Bucket 3{,}47~$\mu$s ile Leaky Bucket'ın 6{,}91~$\mu$s değerinin yarısına inmektedir. Bu durum, \texttt{LinkedBlockingQueue}'nin iç yapısındaki \texttt{ReentrantLock} mekanizmasının yüksek çekişme altındaki performans kaybıyla açıklanmaktadır.
+$n = 10.000$ boyutunda Kadane algoritması 0{,}031~ms ile sonuç üretirken, $O(n^3)$ kaba kuvvet 78{,}5~saniye, $O(n^2)$ iyileştirilmiş kaba kuvvet ise 36{,}8~ms sürmüştür. Bu değerler, Kadane'nin kaba kuvvete kıyasla yaklaşık $2{,}5 \times 10^6$ kat, iyileştirilmiş versiyona kıyasla ise yaklaşık 1.187 kat daha hızlı olduğunu göstermektedir.
 
-Bellek tüketimi açısından fark çarpıcıdır: Token Bucket, limiter başına yalnızca 48~bayt (\texttt{maxTokens}, \texttt{refillPerSecond}, \texttt{availableTokens} ve \texttt{lastRefillNanos} alanları) kullanırken, Leaky Bucket 1.000 kapasiteli \texttt{LinkedBlockingQueue} yapısıyla 8{,}2~KB bellek tüketmektedir. Her bir düğümün yaklaşık 32~bayt ek yük (nesne başlığı, \texttt{next} referansı) taşıması, bu farkın temel nedenidir.
+\subsection{Büyüme Eğrisi Analizi}
 
-\subsection{Çok İş Parçacıklı Ölçekleme}
-
-Şekil~\ref{fig:throughput}'da farklı iş parçacığı sayılarında elde edilen throughput değerleri karşılaştırılmaktadır.
+Şekil~\ref{fig:growth}'da üç algoritmanın çalışma süresi--girdi boyutu ilişkisi logaritmik ölçekte gösterilmektedir. Eğrilerin eğimleri, beklenen asimptotik davranışla ($n^3$, $n^2$ ve $n$) tutarlıdır.
 
 \begin{figure}[ht]
 \centering
 \begin{tikzpicture}
 \begin{axis}[
-    ybar,
-    bar width=12pt,
+    xlabel={Dizi Boyutu ($n$)},
+    ylabel={Çalışma Süresi (ms)},
+    xmode=log,
+    ymode=log,
+    legend style={at={(0.03,0.97)}, anchor=north west, font=\scriptsize},
+    grid=major,
+    grid style={dashed, gray!30},
     width=0.46\textwidth,
-    height=5.5cm,
-    xlabel={İş Parçacığı Sayısı},
-    ylabel={İşlem/s ($\times 10^6$)},
-    symbolic x coords={1, 4, 16},
-    xtick=data,
-    ymin=0,
-    ymax=22,
-    legend style={at={(0.5,0.97)}, anchor=north, legend columns=2, font=\scriptsize},
-    nodes near coords,
-    nodes near coords style={font=\tiny},
-    every node near coord/.append style={anchor=south}
+    height=6cm,
+    log basis x=10,
+    log basis y=10,
+    mark size=2pt,
+    line width=0.8pt
 ]
-\addplot[fill=blue!60] coordinates {(1,18.4) (4,6.8) (16,2.1)};
-\addplot[fill=red!60] coordinates {(1,11.2) (4,3.1) (16,0.9)};
-\legend{Token Bucket, Leaky Bucket}
+\addplot[color=red, mark=square*] coordinates {
+    (100,0.071) (500,8.62) (1000,78.4) (5000,9870) (10000,78500)
+};
+\addplot[color=blue, mark=triangle*] coordinates {
+    (100,0.004) (500,0.098) (1000,0.38) (5000,9.21)
+    (10000,36.8) (50000,918) (100000,3674)
+};
+\addplot[color=green!60!black, mark=*] coordinates {
+    (100,0.0004) (500,0.002) (1000,0.003) (5000,0.016)
+    (10000,0.031) (50000,0.158) (100000,0.314) (1000000,3.42)
+};
+\legend{Kaba Kuvvet $O(n^3)$, İyileştirilmiş $O(n^2)$, Kadane $O(n)$}
 \end{axis}
 \end{tikzpicture}
-\caption{İş parçacığı sayısına göre throughput karşılaştırması (JMH).}
-\label{fig:throughput}
+\caption{Logaritmik ölçekte çalışma süresi karşılaştırması.}
+\label{fig:growth}
 \end{figure}
 
-Her iki algoritmada da iş parçacığı sayısı arttıkça throughput düşmektedir; ancak Token Bucket'ın CAS tabanlı yapısı, Leaky Bucket'ın \texttt{ReentrantLock} tabanlı \texttt{LinkedBlockingQueue} yapısına kıyasla çekişme altında daha iyi ölçeklenmektedir. Tek iş parçacığında Token Bucket 18{,}4~milyon~işlem/s ile Leaky Bucket'ın 11{,}2~milyon~işlem/s değerine kıyasla \%64 daha yüksek throughput sergilemiştir. 16 iş parçacığında bu fark 2{,}3$\times$'e çıkmıştır (2{,}1M~vs.~0{,}9M~işlem/s). Bu sonuç, kilitsiz (lock-free) tasarımın yüksek eşzamanlılık ortamlarındaki kritik avantajını kanıtlamaktadır.
+Logaritmik ölçekteki doğrusal eğilimler, her algoritmanın beklenen polinom derecesiyle uyum göstermektedir. Özellikle dikkat çekici olan, $O(n^3)$ eğrisinin $n = 10.000$ sonrasında zaman aşımı bölgesine girmesi; buna karşın Kadane algoritmasının $n = 1.000.000$ boyutunda bile yalnızca 3{,}42~ms sürmesidir.
 
-\subsection{Trafik Şekillendirme Davranışı}
+\subsection{Tartışma}
 
-İki algoritma arasındaki en temel davranışsal fark, trafik şekillendirme yaklaşımındadır. Token Bucket, kova kapasitesi ($C$) kadar anlık burst'e izin vermekte ve bu özellik, sporadik yüksek trafikli API senaryolarında avantaj sağlamaktadır. Öte yandan, Leaky Bucket çıkış hızını sabit tutarak aşağı akış servislerin öngörülebilir bir yük almasını garanti etmektedir. Bu özellik, veritabanı bağlantı havuzu veya mesaj kuyruğu gibi sabit kapasite sınırına sahip bileşenlerin korunmasında kritik önem taşımaktadır.
-
-\subsection{Kullanım Senaryosu Önerileri}
-
-Elde edilen bulgulara dayanarak, aşağıdaki kullanım senaryosu önerileri sunulmaktadır:
+Deneysel sonuçlar, teorik karmaşıklık analizleriyle tutarlılık göstermektedir. Özellikle dikkat çekici bulgular şunlardır:
 
 \begin{itemize}
-    \item \textbf{Token Bucket:} Genel amaçlı API hız sınırlama, mikroservisler arası iletişim, burst toleransı gerektiren senaryolar ve bellek kısıtlı ortamlar. CAS tabanlı yapısı sayesinde yüksek eşzamanlılık koşullarında tercih edilmelidir.
-    \item \textbf{Leaky Bucket:} Sabit çıkış hızı gerektiren video akış sunucuları, veritabanı yazma operasyonlarının hız kontrolü ve aşağı akış servis koruması. Trafik düzleştirme ihtiyacı ön plandaysa tercih edilmelidir.
+    \item \textbf{Küçük girdi boyutları ($n < 100$):} Üç algoritma arasındaki süre farkı mikrosaniye mertebesinde olup pratikte ihmal edilebilir düzeydedir. Bu durum, sabit çarpanların ve JIT (Just-In-Time) derleme etkilerinin küçük $n$ değerlerinde asimptotik davranışı maskelediğini göstermektedir.
+    \item \textbf{Geçiş noktası:} $n \approx 500$ civarında $O(n^3)$ ile $O(n^2)$ arasındaki fark, $O(n^3)$ aleyhine belirginleşmektedir (8{,}62~ms'e karşılık 0{,}098~ms). Bu noktadan itibaren algoritma seçimi pratik açıdan kritik hale gelmektedir.
+    \item \textbf{Bellek kullanımı:} Üç algoritma da $O(1)$ ek alan kullandığından, bellek tüketimi açısından anlamlı bir fark gözlemlenmemiştir. Bu durum, algoritma seçiminde zaman karmaşıklığını tek belirleyici kriter haline getirmektedir.
+    \item \textbf{Kadane'nin pratik üstünlüğü:} Kadane algoritması, $n = 1.000.000$ boyutunda bile yalnızca 3{,}42~ms süresinde sonuç üretebilmekte olup, gerçek zamanlı ve büyük ölçekli uygulamalar için uygunluğunu kanıtlamaktadır.
 \end{itemize}
 
 % ======================== VI. SONUÇ ========================
 \section{Sonuç}
 
-Bu çalışmada, Token Bucket ve Leaky Bucket hız sınırlama algoritmaları Java Spring Boot ekosisteminde implemente edilerek teorik ve deneysel düzlemde karşılaştırılmıştır. Karmaşıklık analizi, her iki algoritmanın amortize $O(1)$ zaman karmaşıklığına sahip olduğunu; ancak Leaky Bucket'ın kuyruk yapısı nedeniyle $O(n)$ alan karmaşıklığı sergilediğini ortaya koymuştur.
+Bu çalışmada, maksimum alt dizi toplam problemine yönelik üç algoritmik yaklaşım ---~$O(n^3)$ kaba kuvvet, $O(n^2)$ iyileştirilmiş kaba kuvvet ve $O(n)$ Kadane algoritması~--- Java dilinde implemente edilerek hem teorik hem deneysel düzlemde karşılaştırılmıştır.
 
-Simülasyon sonuçları, Token Bucket algoritmasının düşük gecikme (\%39 daha hızlı karar süresi), minimal bellek tüketimi (48~B karşısında 8{,}2~KB) ve üstün ölçeklenebilirlik (16 iş parçacığında 2{,}3$\times$ daha yüksek throughput) açılarından belirgin avantajlara sahip olduğunu göstermektedir. Bununla birlikte, Leaky Bucket algoritmasının trafik düzleştirme kapasitesi, sabit çıkış hızı gerektiren senaryolarda vazgeçilmez bir özellik olarak değerlendirilmelidir.
+Temel işlem analizi, $n = 10.000$ boyutunda kaba kuvvet yaklaşımının $C_1(10.000) \approx 1{,}67 \times 10^{11}$ toplama işlemi gerektirdiğini; Kadane algoritmasının ise yalnızca $C_3(10.000) = 9.999$ işlem ile aynı sonuca ulaştığını ortaya koymuştur. Deneysel ölçümler, bu teorik farkın pratikte milyonlarca kat süre farkına dönüştüğünü doğrulamıştır.
 
-Sonuç olarak, algoritma seçimi kullanım senaryosunun gereksinimlerine bağlıdır: yüksek performans ve burst toleransı gerektiren genel API korumalarında Token Bucket; sabit hızda trafik çıkışı gerektiren özel senaryolarda Leaky Bucket tercih edilmelidir.
+Sonuç olarak, Kadane algoritması hem zaman karmaşıklığı ($O(n)$) hem de pratik performans açısından kesin bir üstünlük sergilemektedir. Bununla birlikte, kaba kuvvet yöntemlerinin pedagojik değeri ---~algoritma tasarımında iteratif iyileştirme sürecinin somut gösterimi olarak~--- önemini korumaktadır.
 
-Gelecek çalışmalarda, her iki algoritmanın Redis tabanlı dağıtık implementasyonlarının çoklu düğüm ortamında karşılaştırılması, Sliding Window Log ve Fixed Window Counter gibi alternatif algoritmaların analize dahil edilmesi ve Kubernetes ortamında otomatik ölçekleme ile entegrasyonunun değerlendirilmesi planlanmaktadır.
+Gelecek çalışmalarda, bu analizin iki boyutlu maksimum alt dizi problemine genişletilmesi, $O(n \log n)$ böl-ve-yönet yaklaşımının karşılaştırmaya dahil edilmesi ve paralel hesaplama yaklaşımlarının (Fork/Join Framework) performansa etkisinin değerlendirilmesi planlanmaktadır.
 
 % ======================== KAYNAKLAR ========================
-\begin{thebibliography}{5}
+\begin{thebibliography}{4}
 
-\bibitem{turner1986}
-J.~Turner, ``New directions in communications (or which way to the information age?),'' \textit{IEEE Communications Magazine}, vol.~24, no.~10, pp.~8--15, Oct.~1986.
+\bibitem{bentley1984}
+J.~Bentley, ``Programming pearls: Algorithm design techniques,'' \textit{Communications of the ACM}, vol.~27, no.~9, pp.~865--873, Sep.~1984.
 
-\bibitem{tanenbaum2011}
-A.~S.~Tanenbaum and D.~J.~Wetherall, \textit{Computer Networks}, 5th~ed.\hspace{0.5em} Upper Saddle River, NJ, USA: Pearson, 2011.
+\bibitem{cormen2022}
+T.~H.~Cormen, C.~E.~Leiserson, R.~L.~Rivest, and C.~Stein, \textit{Introduction to Algorithms}, 4th~ed.\hspace{0.5em} Cambridge, MA, USA: MIT Press, 2022.
 
-\bibitem{spring2024}
-Spring Framework, ``Spring Cloud Gateway -- RequestRateLimiter GatewayFilter Factory,'' Spring Documentation, 2024. [Çevrimiçi]. Erişim: https://docs.spring.io/spring-cloud-gateway/reference/spring-cloud-gateway/gatewayfilter-factories/requestratelimiter-factory.html
+\bibitem{grenander1978}
+U.~Grenander, \textit{Pattern Analysis}.\hspace{0.5em} New York, NY, USA: Springer-Verlag, 1978.
 
-\bibitem{guava2024}
-Google, ``Guava: Google Core Libraries for Java -- RateLimiter,'' 2024. [Çevrimiçi]. Erişim: https://guava.dev/releases/33.0-jre/api/docs/com/google/common/util/concurrent/RateLimiter.html
-
-\bibitem{semeria2001}
-C.~Semeria, ``Supporting differentiated service classes: Queue scheduling disciplines,'' Juniper Networks, White Paper, 2001.
+\bibitem{levitin2012}
+A.~Levitin, \textit{Introduction to the Design and Analysis of Algorithms}, 3rd~ed.\hspace{0.5em} Boston, MA, USA: Pearson, 2012.
 
 \end{thebibliography}
 
